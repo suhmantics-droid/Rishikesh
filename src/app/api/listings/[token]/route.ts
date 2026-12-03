@@ -1,4 +1,7 @@
+import { isAdmin } from "@/lib/admin";
+import { inBackground } from "@/lib/background";
 import { getEventByToken } from "@/lib/data";
+import { pushAdmins } from "@/lib/push";
 import { flyerUrl } from "@/lib/util";
 import { backToReview, ListingError, ListingInput, updateListing } from "@/lib/listings";
 
@@ -50,8 +53,9 @@ export async function PUT(req: Request, ctx: RouteContext<"/api/listings/[token]
   }
   try {
     await updateListing(d.event.id, parsed.data);
-    // Fixed after we asked a question: back into review.
+    // Fixed after we asked a question: back into review, and the admin's phone hears.
     await backToReview(d.event.id);
+    if (d.event.status === "changes_needed" && !(await isAdmin())) inBackground("admin push", () => pushAdmins(d.event.id, "fixed"));
     return Response.json({ slug: d.event.slug, manageToken: d.event.manage_token });
   } catch (e) {
     if (e instanceof ListingError) return Response.json({ error: e.message }, { status: 400 });

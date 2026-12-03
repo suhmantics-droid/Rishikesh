@@ -89,7 +89,7 @@ async function Manage({ params, searchParams }: Pick<PageProps<"/manage/[token]"
           </Step>
           <Step label="Today">A WhatsApp message from {SITE.name}: it&apos;s approved, or one question.</Step>
           <Step label="Then">
-            Pay {fee} and it goes up for {weeks} weeks. Nothing renews by itself.
+            It goes up for {weeks} weeks, free. Nothing renews by itself.
           </Step>
         </ol>
       ) : null}
@@ -164,7 +164,7 @@ async function Manage({ params, searchParams }: Pick<PageProps<"/manage/[token]"
           <p className="text-[16px] text-ink-2">
             {needsRenewalForDates
               ? `Your last date (${formatDayLong(lastDate!, today)}) is after the listing ends. Renew so it stays up until then.`
-              : `Another ${weeks} weeks for ${fee}.`}
+              : `Another ${weeks} weeks, free. You can renew in its last week on the wall.`}
           </p>
           <ManageActions token={token} purpose="renew" priceLabel={fee} isAdmin={admin} mode={mode} />
         </section>

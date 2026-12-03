@@ -13,6 +13,7 @@ import { MapLinkInput } from "./MapLinkInput";
 import { LazyMapView } from "./MiniMap";
 import { Icon } from "./Icon";
 import { rememberListing } from "./MyFlyers";
+import { SendButton } from "./ManageActions";
 import { PayWidget } from "./PayWidget";
 
 type VenueOpt = { slug: string; name: string; area: string; is_demo: number };
@@ -434,7 +435,7 @@ export function PostFlow({
             <Icon name="check" size={20} className="mt-0.5 text-act-ink" /> A person checks it the same day and messages you on WhatsApp.
           </li>
           <li className="flex gap-2">
-            <Icon name="check" size={20} className="mt-0.5 text-act-ink" /> {priceLabel} for {listingDays / 7} weeks on the wall, the map and the agenda, paid after it&apos;s checked.
+            <Icon name="check" size={20} className="mt-0.5 text-act-ink" /> Free: {listingDays / 7} weeks on the wall, the map and the agenda.
           </li>
           <li className="flex gap-2">
             <Icon name="check" size={20} className="mt-0.5 text-act-ink" /> People following your venue, artists or kind of event hear {emailOn ? "by email or on their phone" : "on their phone"} when it goes up.
@@ -483,14 +484,18 @@ export function PostFlow({
         <p className="text-[15px] text-muted">
           {SITE.name} checks that the date, time and place match the flyer. It doesn&apos;t vet or recommend events.
         </p>
-        <PayWidget
-          token={created.manageToken}
-          purpose="new"
-          priceLabel={priceLabel}
-          mode={payMode}
-          isAdmin={isAdmin}
-          onDone={(r) => router.push(`/manage/${created.manageToken}?${r === "paid" ? "paid" : "pending"}=1`)}
-        />
+        {isAdmin ? (
+          <PayWidget
+            token={created.manageToken}
+            purpose="new"
+            priceLabel={priceLabel}
+            mode={payMode}
+            isAdmin
+            onDone={(r) => router.push(`/manage/${created.manageToken}?${r === "paid" ? "paid" : "pending"}=1`)}
+          />
+        ) : (
+          <SendButton token={created.manageToken} purpose="new" onDone={() => router.push(`/manage/${created.manageToken}?pending=1`)} />
+        )}
       </div>
     );
   }

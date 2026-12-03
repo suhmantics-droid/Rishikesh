@@ -274,6 +274,12 @@ export async function requestChanges(eventId: number, note: string) {
     .run(note.trim().slice(0, 300), eventId);
 }
 
+/** The organiser sends a new flyer for review. Posting is free: a checked flyer goes straight up. Returns false if it was already sent. */
+export async function sendForReview(eventId: number) {
+  const r = await db().prepare("UPDATE events SET status='pending_review', updated_at=datetime('now') WHERE id=? AND status='pending_payment'").run(eventId);
+  return r.changes > 0;
+}
+
 /** The organiser edited a flyer we'd asked about: it goes back into review. */
 export async function backToReview(eventId: number) {
   await db().prepare("UPDATE events SET status='pending_review', updated_at=datetime('now') WHERE id=? AND status='changes_needed'").run(eventId);

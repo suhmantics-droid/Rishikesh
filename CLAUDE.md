@@ -9,9 +9,11 @@ Owner and reviewer: Sagar. Phones first; desktop must work too.
 
 - Name is **WhatsOnTapovan**. Never "Pinned" in anything a visitor sees. No logo: the wordmark only.
   The brand picture will be an illustrated map of Tapovan that Sagar makes in Gemini (for the app icon).
-- Anyone who advertises pays the same: ₹50 for 4 weeks (`LISTING` in `src/lib/site.ts`). No accounts.
-- Flow: organiser submits, a person reviews it the same day, the organiser hears on WhatsApp, then pays.
-  Review comes before payment. Nothing renews by itself.
+- Posting is free (Sagar, 30 Oct 2026). A Featured spot at the top is ₹50 for 4 weeks (`LISTING` in `src/lib/site.ts`),
+  arranged on WhatsApp and set with Feature in /admin. No accounts.
+- Flow: organiser posts and sends it for review (`/api/listings/[token]/send`), the admin's phone is alerted
+  (`admin_push`), a person checks it the same day in /admin "New flyers to check" (Edit, Approve, Ask for changes),
+  the organiser hears on WhatsApp. Renewing is free from a flyer's last week. Nothing renews by itself.
 - How to pay, cut-off times and rating dates are handled by word of mouth: keep them off the screens.
 - "Tonight" starts at 6pm (`TONIGHT_FROM`). "Now" means on now or starting in the next 2 hours (`src/lib/now.ts`).
 - Recommended means Sagar's own pick, never paid for. Don't add claims about a place (awards, who runs it)

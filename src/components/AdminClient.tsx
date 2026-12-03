@@ -1,11 +1,12 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useActionState, useState } from "react";
+import { useActionState, useEffect, useState } from "react";
 import { login, saveVenue } from "@/app/admin/actions";
 import { fitForUpload } from "@/lib/shrink";
 import { AREAS } from "@/lib/site";
 import { MapLinkInput } from "./MapLinkInput";
+import { urlBase64ToUint8Array } from "./PushToggle";
 import { LazyMapView } from "./MiniMap";
 
 export function LoginForm() {
@@ -174,6 +175,69 @@ export function BatchUploader() {
           </p>
         </div>
       ) : null}
+    </div>
+  );
+}
+
+/** This phone buzzes when a flyer comes in for review (Android, or an iPhone with the site on the home screen). */
+export function AdminAlerts() {
+  const [state, setState] = useState<"loading" | "off" | "on" | "busy" | "unsupported">("loading");
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    (async () => {
+      if (!("serviceWorker" in navigator) || !("PushManager" in window)) return setState("unsupported");
+      const reg = await navigator.serviceWorker.getRegistration("/");
+      const sub = reg ? await reg.pushManager.getSubscription() : null;
+      if (!sub) return setState("off");
+      const r = await fetch(`/api/admin/push?endpoint=${encodeURIComponent(sub.endpoint)}`).then((x) => x.json()).catch(() => ({ on: false }));
+      setState(r.on ? "on" : "off");
+    })().catch(() => setState("off"));
+  }, []);
+
+  async function turnOn() {
+    setState("busy");
+    setError(null);
+    try {
+      if ((await Notification.requestPermission()) !== "granted") throw new Error("Notifications are blocked for this site in your browser settings.");
+      const reg = await navigator.serviceWorker.register("/sw.js", { scope: "/" });
+      await navigator.serviceWorker.ready;
+      const { publicKey } = await fetch("/api/push").then((r) => r.json());
+      const subscription =
+        (await reg.pushManager.getSubscription()) ??
+        (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: urlBase64ToUint8Array(publicKey) }));
+      const res = await fetch("/api/admin/push", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ subscription }) });
+      if (!res.ok) throw new Error("Couldn't save this phone. Try again.");
+      setState("on");
+    } catch (e) {
+      setError((e as Error).message);
+      setState("off");
+    }
+  }
+
+  async function turnOff() {
+    setState("busy");
+    const reg = await navigator.serviceWorker.getRegistration("/");
+    const sub = reg ? await reg.pushManager.getSubscription() : null;
+    if (sub) await fetch("/api/admin/push", { method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ endpoint: sub.endpoint }) });
+    setState("off");
+  }
+
+  if (state === "loading") return null;
+  if (state === "unsupported")
+    return <p className="text-sm text-muted">This browser can&apos;t show alerts. On an iPhone, add the site to your home screen first.</p>;
+  return (
+    <div className="flex flex-col items-start gap-1">
+      {state === "on" ? (
+        <button type="button" onClick={turnOff} className="min-h-11 rounded-full border border-line px-4 text-sm font-bold">
+          Alerts on for this phone · turn off
+        </button>
+      ) : (
+        <button type="button" disabled={state === "busy"} onClick={turnOn} className="min-h-11 rounded-full bg-ink px-4 text-sm font-bold text-paper disabled:opacity-60">
+          {state === "busy" ? "Turning on…" : "Alert this phone when a flyer comes in"}
+        </button>
+      )}
+      {error ? <p className="text-sm font-semibold text-warn">{error}</p> : null}
     </div>
   );
 }

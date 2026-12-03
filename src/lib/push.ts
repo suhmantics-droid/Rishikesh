@@ -80,6 +80,49 @@ export async function removePushSubscription(endpoint: string) {
   await db().prepare("DELETE FROM push_subscriptions WHERE endpoint = ?").run(endpoint);
 }
 
+export async function saveAdminPush(sub: { endpoint: string; keys: { p256dh: string; auth: string } }) {
+  await db()
+    .prepare(
+      `INSERT INTO admin_push (endpoint, p256dh, auth) VALUES (?, ?, ?)
+       ON CONFLICT(endpoint) DO UPDATE SET p256dh = excluded.p256dh, auth = excluded.auth`,
+    )
+    .run(sub.endpoint, sub.keys.p256dh, sub.keys.auth);
+}
+
+export async function removeAdminPush(endpoint: string) {
+  await db().prepare("DELETE FROM admin_push WHERE endpoint = ?").run(endpoint);
+}
+
+export async function hasAdminPush(endpoint: string) {
+  return !!(await db().prepare("SELECT 1 FROM admin_push WHERE endpoint = ?").get(endpoint));
+}
+
+/** Tells the admin's phones that a flyer is waiting: newly sent for review, or fixed after a question. */
+export async function pushAdmins(eventId: number, why: "new" | "fixed") {
+  const detail = await getEventById(eventId);
+  if (!detail || detail.event.is_demo) return 0;
+  const rows = (await db().prepare("SELECT 0 AS id, endpoint, p256dh, auth FROM admin_push").all()) as PushRow[];
+  const payload: PushPayload = {
+    title: why === "new" ? `New flyer to check: ${detail.event.title}` : `Fixed and back for review: ${detail.event.title}`,
+    body: [detail.venue.name, detail.event.organiser_name].filter(Boolean).join(" · "),
+    url: "/admin?tab=queue#check",
+    image: flyerUrl(detail.event.flyer, "sm") ?? undefined,
+    tag: `review-${eventId}`,
+  };
+  let sent = 0;
+  for (const row of rows) {
+    try {
+      await transport.send(row, payload);
+      sent++;
+    } catch (e) {
+      const status = (e as { statusCode?: number }).statusCode;
+      if (status === 404 || status === 410) await removeAdminPush(row.endpoint);
+      else console.error("admin push failed", status ?? e);
+    }
+  }
+  return sent;
+}
+
 /** Notifies every phone following this flyer's venue, artists or category — once per flyer. */
 export async function pushFollowers(eventId: number) {
   const detail = await getEventById(eventId);

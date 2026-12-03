@@ -11,7 +11,7 @@ import { LISTING, rupees } from "@/lib/site";
 
 export const metadata: Metadata = {
   title: "Post a flyer",
-  description: `Put your flyer on the Tapovan wall: ${rupees(LISTING.pricePaise)} for ${LISTING.days / 7} weeks, checked the same day.`,
+  description: `Put your flyer on the Tapovan wall: free for ${LISTING.days / 7} weeks, checked the same day.`,
 };
 
 export default function PostPage({ searchParams }: PageProps<"/post">) {

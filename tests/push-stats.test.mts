@@ -139,3 +139,24 @@ test("a saved flyer sends one 'starting soon' reminder about an hour before", as
   await push.setReminder(fakeSub(77).endpoint, slug, false);
   assert.equal(await push.sendPlanReminders({ date: tomorrow, time: "17:00" }), 0);
 });
+
+test("sending a flyer for review alerts the admin's phones, once; a gone phone is forgotten", async () => {
+  const { sendForReview } = await import("../src/lib/listings");
+  const sub = (n: string) => ({ endpoint: `https://push.example/admin-${n}`, keys: { p256dh: "p", auth: "a" } });
+  await push.saveAdminPush(sub("1"));
+  await push.saveAdminPush(sub("2"));
+  const { id } = await createListing(listing({ title: "Fire circle" }));
+  assert.equal((await db().prepare("SELECT status FROM events WHERE id = ?").get(id) as { status: string }).status, "pending_payment");
+
+  sent.length = 0;
+  assert.equal(await sendForReview(id), true);
+  assert.equal((await db().prepare("SELECT status FROM events WHERE id = ?").get(id) as { status: string }).status, "pending_review");
+  assert.equal(await push.pushAdmins(id, "new"), 2);
+  assert.ok(sent.every((s) => s.title === "New flyer to check: Fire circle" && s.url === "/admin?tab=queue#check"));
+  assert.equal(await sendForReview(id), false, "sending twice doesn't send again");
+
+  failWith = 410;
+  assert.equal(await push.pushAdmins(id, "fixed"), 0);
+  failWith = null;
+  assert.equal(await push.hasAdminPush(sub("1").endpoint), false);
+});

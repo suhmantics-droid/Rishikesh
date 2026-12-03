@@ -50,15 +50,16 @@ export default function AboutPage() {
         <h2 className="text-[24px] font-extrabold">For organisers, cafes and teachers</h2>
         <div className="flex flex-col gap-3 bg-surface p-5 shadow-e1">
           <p className="text-[30px] leading-tight font-extrabold">
-            {price} <span className="text-[18px] font-semibold text-ink-2">for {weeks} weeks on the wall</span>
+            Free <span className="text-[18px] font-semibold text-ink-2">for {weeks} weeks on the wall</span>
           </p>
           <ul className="flex flex-col gap-2 text-[16px] text-ink-2">
             {[
-              "Anyone who advertises pays the same. No account needed.",
-              "A person checks it the same day and messages you on WhatsApp. You pay only after it's checked.",
+              "Free for everyone who posts. No account needed.",
+              "A person checks it the same day and messages you on WhatsApp.",
               "Your flyer on the wall, the list and the map. Weekly classes show on every day they run.",
               "People following your venue, your teachers or your kind of event hear when it goes up.",
               "Edit any time and see how many people viewed it. Nothing renews by itself.",
+              `Want it seen first? A Featured spot at the top of the wall is ${price} for ${weeks} weeks. Ask us on WhatsApp.`,
             ].map((t) => (
               <li key={t} className="flex gap-2">
                 <Icon name="check" size={20} className="mt-0.5 text-act-ink" /> {t}

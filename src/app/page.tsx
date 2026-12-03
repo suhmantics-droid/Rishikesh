@@ -128,7 +128,7 @@ async function HomeWall() {
           </Link>
           <Link href="/post" className="flex flex-col gap-0.5 border-[1.5px] border-dashed border-ink px-4 py-3.5">
             <span className="text-[17px] font-extrabold">Organising something?</span>
-            <span className="text-[16px] text-ink-2">Pin your flyer. Checked the same day. ₹50 for 4 weeks, paid after it&apos;s checked.</span>
+            <span className="text-[16px] text-ink-2">Pin your flyer. It&apos;s free, and a person checks it the same day.</span>
           </Link>
         </div>
       </div>

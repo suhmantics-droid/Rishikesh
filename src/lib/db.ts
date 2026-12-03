@@ -206,6 +206,15 @@ CREATE TABLE IF NOT EXISTS push_reminders (
   PRIMARY KEY (push_id, event_id)
 );
 
+-- The admin's phones: a notification when a flyer comes in for review. Kept apart from push_subscriptions,
+-- whose follows are replaced whenever a visitor changes what they follow.
+CREATE TABLE IF NOT EXISTS admin_push (
+  endpoint TEXT PRIMARY KEY,
+  p256dh TEXT NOT NULL,
+  auth TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
 -- "My calendar": a private link that turns someone's saved plan into a calendar subscription (no account).
 CREATE TABLE IF NOT EXISTS calendar_feeds (
   token TEXT PRIMARY KEY,

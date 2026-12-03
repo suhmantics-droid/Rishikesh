@@ -2,7 +2,10 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { connection } from "next/server";
 import { Suspense } from "react";
-import { BatchUploader, LoginForm, PhotoUploader, VenueEditor } from "@/components/AdminClient";
+import { AdminAlerts, BatchUploader, LoginForm, PhotoUploader, VenueEditor } from "@/components/AdminClient";
+import { parseSchedule } from "@/lib/listings";
+import { scheduleDays } from "@/lib/data";
+import { listingStatus, STATUS_TONE } from "@/lib/status";
 import { StoryShare } from "@/components/StoryShare";
 import { getPhoto, PHOTO_SLOTS } from "@/lib/photos";
 import { VisitorsChart } from "@/components/VisitorsChart";
@@ -10,13 +13,13 @@ import { dailySeries } from "@/lib/stats";
 import { isAdmin } from "@/lib/admin";
 import { config, configSource, SETTINGS } from "@/lib/config";
 import { db } from "@/lib/db";
-import { formatDayLong, todayIST } from "@/lib/dates";
+import { daysLabel, formatDayLong, formatTime, todayIST } from "@/lib/dates";
 import { payMode } from "@/lib/payments";
 import { starterStatus } from "@/lib/starter";
 import { batchQueue } from "@/lib/uploads";
 import { aiEnabled } from "@/lib/extract";
 import { area, rupees, SITE } from "@/lib/site";
-import { flyerUrl, whatsappNumber } from "@/lib/util";
+import { flyerUrl, priceLabel, whatsappNumber } from "@/lib/util";
 import {
   askChanges,
   approve,
@@ -77,6 +80,7 @@ async function Admin({ searchParams }: { searchParams: PageProps<"/admin">["sear
     views: ((await d.prepare("SELECT COALESCE(SUM(views),0) n FROM events WHERE is_demo = 0").get()) as { n: number }).n,
     demo: ((await d.prepare("SELECT COUNT(*) n FROM events WHERE is_demo = 1").get()) as { n: number }).n,
   };
+  const waiting = await waitingCount();
 
   return (
     <div className="flex flex-col gap-6">
@@ -116,7 +120,7 @@ async function Admin({ searchParams }: { searchParams: PageProps<"/admin">["sear
       <nav className="no-scrollbar flex gap-1 overflow-x-auto border-b border-line">
         {TABS.map(([k, l]) => (
           <Link key={k} href={`/admin?tab=${k}`} className={`-mb-px shrink-0 border-b-2 px-3 py-2 text-sm font-bold whitespace-nowrap ${tab === k ? "border-saffron" : "border-transparent text-muted"}`}>
-            {l}
+            {k === "queue" && waiting ? `${l} (${waiting} to check)` : l}
           </Link>
         ))}
       </nav>
@@ -159,13 +163,6 @@ async function Queue({ today }: { today: string }) {
        FROM payments p JOIN events e ON e.id = p.event_id WHERE p.status = 'submitted' ORDER BY p.created_at`,
     )
     .all()) as Record<string, string | number | null>[];
-  const unpaid = (await d
-    .prepare(
-      `SELECT e.id, e.title, e.status AS e_status, e.review_note, e.flyer, e.manage_token, e.organiser_email, e.organiser_whatsapp, e.contact_phone, e.created_at FROM events e
-       WHERE e.status IN ('pending_payment', 'pending_review', 'changes_needed') AND NOT EXISTS (SELECT 1 FROM payments p WHERE p.event_id = e.id AND p.status = 'submitted')
-       ORDER BY e.created_at DESC LIMIT 30`,
-    )
-    .all()) as Record<string, string | number | null>[];
   const reports = (await d
     .prepare("SELECT r.id, r.reason, r.created_at, e.id AS event_id, e.title, e.slug FROM reports r JOIN events e ON e.id = r.event_id WHERE r.resolved = 0 ORDER BY r.created_at")
     .all()) as Record<string, string | number>[];
@@ -177,6 +174,7 @@ async function Queue({ today }: { today: string }) {
 
   return (
     <div className="grid gap-8">
+      <ToCheck today={today} />
       <section className="rounded-2xl border border-line bg-card p-4">
         <h2 className="font-display text-lg font-semibold">Post today&apos;s story</h2>
         <p className="mb-3 text-sm text-muted">A picture of the flyers for your Instagram and WhatsApp status — one a day keeps people coming back.</p>
@@ -265,9 +263,9 @@ async function Queue({ today }: { today: string }) {
           </ul>
         </section>
       ) : null}
+      {submitted.length ? (
       <section>
-        <h2 className="mb-2 font-display text-xl font-semibold">To review: sent by organisers ({submitted.length})</h2>
-        {submitted.length === 0 ? <p className="text-sm text-muted">Nothing waiting.</p> : null}
+        <h2 className="mb-2 font-display text-xl font-semibold">Payments to confirm ({submitted.length})</h2>
         <ul className="grid gap-2">
           {submitted.map((r) => (
             <li key={r.pid} className="flex flex-wrap items-center gap-3 rounded-2xl border border-line bg-card p-3">
@@ -283,7 +281,6 @@ async function Queue({ today }: { today: string }) {
                   {r.provider === "cash" ? "Cash" : `UPI ref ${r.upi_ref}`} · {rupees(Number(r.amount_paise))} · {r.purpose} · {String(r.organiser_name ?? "")} {String(r.organiser_email ?? "")} {String(r.contact_phone ?? "")}
                 </div>
                 <OrganiserWhatsApp n={r.organiser_whatsapp ?? r.contact_phone} title={String(r.title)} token={String(r.manage_token)} />
-              <AskChanges id={Number(r.id)} status={r.e_status} note={r.review_note} />
                 <AskChanges id={Number(r.id)} status={r.e_status} note={r.review_note} />
               </div>
               <form action={approve}>
@@ -299,6 +296,7 @@ async function Queue({ today }: { today: string }) {
           ))}
         </ul>
       </section>
+      ) : null}
 
       <section>
         <h2 className="mb-2 font-display text-xl font-semibold">Reports ({reports.length})</h2>
@@ -322,35 +320,6 @@ async function Queue({ today }: { today: string }) {
         </ul>
       </section>
 
-      <section>
-        <h2 className="mb-1 font-display text-xl font-semibold">Other flyers waiting ({unpaid.length})</h2>
-        <p className="mb-2 text-sm text-muted">Sent without the review step, or not finished yet. Check it, then publish once they&apos;ve paid.</p>
-        <ul className="grid gap-2">
-          {unpaid.map((r) => (
-            <li key={r.id} className="flex flex-wrap items-center gap-3 rounded-2xl border border-line bg-card p-3 text-sm">
-              <Link href={`/manage/${r.manage_token}`} className="font-bold underline">
-                {r.title}
-              </Link>
-              <span className="text-muted">
-                {String(r.organiser_email ?? "")} · {formatDayLong(String(r.created_at).slice(0, 10), today)}
-              </span>
-              <OrganiserWhatsApp n={r.organiser_whatsapp ?? r.contact_phone} title={String(r.title)} token={String(r.manage_token)} />
-              <AskChanges id={Number(r.id)} status={r.e_status} note={r.review_note} />
-              <form action={publishCash} className="ml-auto flex gap-2">
-                <input type="hidden" name="id" value={Number(r.id)} />
-                <button className={btnDark}>Cash received — publish</button>
-                <button name="free" value="1" className={btn}>
-                  Publish free
-                </button>
-              </form>
-              <form action={deleteListing}>
-                <input type="hidden" name="id" value={Number(r.id)} />
-                <button className={btn}>Delete</button>
-              </form>
-            </li>
-          ))}
-        </ul>
-      </section>
     </div>
   );
 }
@@ -593,6 +562,88 @@ async function TopFlyers({ today }: { today: string }) {
         </tbody>
       </table>
       <p className="mt-2 text-xs text-muted">Taps = WhatsApp, directions, booking, Instagram, calendar and share buttons.</p>
+    </section>
+  );
+}
+
+const WAITING = "e.status IN ('pending_review','changes_needed','pending_payment') AND e.is_demo = 0 AND NOT EXISTS (SELECT 1 FROM payments p WHERE p.event_id = e.id AND p.status = 'submitted')";
+
+async function waitingCount() {
+  return ((await db().prepare(`SELECT COUNT(*) n FROM events e WHERE ${WAITING}`).get()) as { n: number }).n;
+}
+
+/** Every flyer sent from "Post a flyer": check it against the flyer, fix it with Edit, approve. Sent ones first. */
+async function ToCheck({ today }: { today: string }) {
+  const rows = (await db()
+    .prepare(
+      `SELECT e.id, e.title, e.kind, e.status, e.review_note, e.flyer, e.manage_token, e.organiser_name, e.organiser_whatsapp, e.contact_phone,
+              e.price_type, e.price_min, e.price_max, e.price_note, e.schedule, e.updated_at, v.name AS venue, v.lat AS v_lat,
+              (SELECT date FROM event_dates WHERE event_id = e.id AND date >= @today ORDER BY date, start_time LIMIT 1) AS next_date,
+              (SELECT start_time FROM event_dates WHERE event_id = e.id AND date >= @today ORDER BY date, start_time LIMIT 1) AS next_time
+       FROM events e JOIN venues v ON v.id = e.venue_id
+       WHERE ${WAITING}
+       ORDER BY CASE e.status WHEN 'pending_review' THEN 0 WHEN 'changes_needed' THEN 1 ELSE 2 END, e.updated_at DESC
+       LIMIT 60`,
+    )
+    .all({ today })) as Record<string, string | number | null>[];
+  const big = "inline-flex min-h-11 items-center rounded-lg px-3.5 text-sm font-bold";
+  return (
+    <section id="check" className="flex scroll-mt-20 flex-col gap-3">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <h2 className="font-display text-2xl font-semibold">New flyers to check ({rows.length})</h2>
+        <AdminAlerts />
+      </div>
+      <p className="text-sm text-muted">
+        Sent from Post a flyer. Check the date, time and place against the flyer, fix anything with Edit, then approve. Posting is free.
+      </p>
+      {rows.length === 0 ? <p className="rounded-2xl border border-dashed border-line-strong p-4 text-sm text-ink-2">Nothing waiting. New flyers show here, and on your phone if alerts are on.</p> : null}
+      <ul className="grid gap-3 lg:grid-cols-2">
+        {rows.map((r) => {
+          const st = listingStatus({ status: String(r.status), live_until: null, review_note: r.review_note as string | null }, false, today);
+          const classes = r.kind === "classes";
+          const when = classes
+            ? `${daysLabel(scheduleDays(parseSchedule(r.schedule as string | null))) || "Weekly"} classes`
+            : r.next_date
+              ? `${formatDayLong(String(r.next_date), today)} ${formatTime(r.next_time as string | null)}`.trim()
+              : "No upcoming date";
+          const price = priceLabel({ price_type: String(r.price_type), price_min: r.price_min as number | null, price_max: r.price_max as number | null, price_note: r.price_note as string | null });
+          return (
+            <li key={Number(r.id)} className="flex gap-3 rounded-2xl border border-line bg-card p-3">
+              {r.flyer ? (
+                <a href={flyerUrl(String(r.flyer))!} target="_blank" rel="noreferrer" className="shrink-0">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={flyerUrl(String(r.flyer), "sm")!} alt="The flyer, full size" className="w-24 rounded object-cover object-top shadow-e1" />
+                </a>
+              ) : null}
+              <div className="flex min-w-0 flex-1 flex-col gap-1.5 text-sm">
+                <span className={`self-start border px-2 py-0.5 text-[12px] font-extrabold tracking-[0.04em] uppercase ${STATUS_TONE[st.key]}`}>{st.word}</span>
+                <p className="text-[17px] leading-tight font-bold">{r.title}</p>
+                <p className="text-ink-2">{[when, `${r.venue}${r.v_lat == null ? " (spot on request)" : ""}`, price].join(" · ")}</p>
+                <p className="text-muted">
+                  {r.organiser_name ? `${r.organiser_name} · ` : ""}
+                  {r.status === "pending_payment" ? "not sent yet" : "sent"} {formatDayLong(String(r.updated_at).slice(0, 10), today)}
+                </p>
+                <div className="mt-1 flex flex-wrap gap-2">
+                  <form action={publishCash}>
+                    <input type="hidden" name="id" value={Number(r.id)} />
+                    <input type="hidden" name="free" value="1" />
+                    <button className={`${big} bg-act text-on-act`}>Approve: publish</button>
+                  </form>
+                  <Link href={`/post?edit=${r.manage_token}`} className={`${big} border border-ink`}>
+                    Edit
+                  </Link>
+                  <form action={deleteListing}>
+                    <input type="hidden" name="id" value={Number(r.id)} />
+                    <button className={`${big} border border-line text-muted`}>Delete</button>
+                  </form>
+                </div>
+                <OrganiserWhatsApp n={r.organiser_whatsapp ?? r.contact_phone} title={String(r.title)} token={String(r.manage_token)} />
+                <AskChanges id={Number(r.id)} status={r.status} note={r.review_note} />
+              </div>
+            </li>
+          );
+        })}
+      </ul>
     </section>
   );
 }
